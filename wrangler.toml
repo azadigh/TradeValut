@@ -1,5 +1,5 @@
 name = "trading-dashboard"
-main = "src/index.js"
+main = "worker.js"
 compatibility_date = "2024-09-23"
 
 # D1 Database binding
@@ -17,6 +17,6 @@ id = "YOUR_KV_NAMESPACE_ID"  # Replace after: wrangler kv namespace create SESSI
 [vars]
 JWT_SECRET = "change-this-to-a-random-secret"
 
-# Static assets (serves public/ directory)
-[site]
-bucket = "./public"
+# PASSWORD is a secret — do not commit it. Set it with:
+#   wrangler secret put PASSWORD
+# Optional: restrict CORS by adding ALLOWED_ORIGIN to [vars].

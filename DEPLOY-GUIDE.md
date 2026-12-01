@@ -1,15 +1,15 @@
 # TradeVault — Deployment Guide
 
-This guide covers deploying the **Cloud Edition** (`worker.js`) to Cloudflare Workers with D1 database and KV namespace.
+This guide covers deploying the **Cloud Edition** (`worker.js`, v14.1) to Cloudflare Workers with a D1 database and a KV namespace.
 
-For the **Local Edition** (`index.html`), no deployment is needed — just open the file in a browser.
+The **Local Edition** (`index.html`, v14.2) needs no deployment at all — it is a single HTML file with no login page, and every piece of data is saved in your browser's `localStorage`. See [Local Edition](#local-edition-no-deployment-needed) at the bottom.
 
 ---
 
 ## Prerequisites
 
 - A free [Cloudflare account](https://dash.cloudflare.com/sign-up)
-- The `worker.js` file
+- The `worker.js` file (from this repository or the latest release)
 
 ---
 
@@ -26,6 +26,8 @@ For the **Local Edition** (`index.html`), no deployment is needed — just open 
 9. Click **Save and Deploy**
 
 Your Worker is now live at `https://tradevault.<your-subdomain>.workers.dev`, but it won't work yet — we need to add the database and environment variables.
+
+> **Wrangler users:** the included `wrangler.toml` points `main` at `worker.js`, so `wrangler deploy` works out of the box once you fill in the two IDs below.
 
 ---
 
@@ -93,6 +95,8 @@ This KV namespace stores login sessions (token → user mapping with 30-day TTL)
 3. For `PASSWORD`, choose a strong password. This is the only auth mechanism — anyone with the password can access all data.
 4. Click **Save and Deploy**
 
+> **API keys for market data / logos** (CoinMarketCap, LiveCoinWatch, TwelveData, OpenMarket, Telegram, …) are **not** environment variables. Set them inside the app under **Settings → Integrations**; they are stored encrypted-at-rest in D1 and masked in API responses.
+
 ---
 
 ## Step 6: Verify Deployment
@@ -128,14 +132,16 @@ The Worker creates all database tables automatically on the first request. You d
 
 Tables created:
 - `accounts` — trading accounts
-- `trades` — trade journal entries (35 columns)
+- `trades` — trade journal entries
 - `strategies` — trading strategies
 - `setups` — trade opportunities
 - `custom_fields` — user-defined fields per account
-- `watchlist` — watched symbols per account
+- `watchlist_lists` / `watchlist_items` — named watchlists and their symbols
 - `review_notes` — weekly/monthly review notes
 - `prop_firms` — prop firm challenge tracking
 - `user_settings` — per-account key-value settings
+- `alerts` — alert engine history
+- `share_tokens` — public read-only journal links
 
 Indexes created:
 - `idx_trades_account` on `trades(account_id)`
@@ -147,7 +153,7 @@ A default account named "Main Account" is created automatically if the table is 
 
 ## Optional Migrations (for older databases)
 
-If you deployed an older version of the Worker and are upgrading, the Worker automatically runs optional `ALTER TABLE` migrations on startup to add new columns:
+If you deployed an older version of the Worker and are upgrading, the Worker automatically runs optional `ALTER TABLE` migrations on startup to add new columns (for example the prop-firm and partial-profit columns):
 
 ```sql
 ALTER TABLE trades ADD COLUMN propfirm_id TEXT DEFAULT '';
@@ -179,15 +185,7 @@ ALTER TABLE trades ADD COLUMN tp3_hit INTEGER DEFAULT 0;
 4. Confirm — this **wipes all current data** and replaces it with the backup
 5. The page reloads with restored data
 
-### Migrating from old format
-
-If you have a backup from before v4.7 (old image URL format, separate MTF fields):
-
-```bash
-python3 scripts/migrate_backup.py old-backup.json new-backup.json
-```
-
-Then restore the `new-backup.json` file.
+Backups use the version-4 JSON format and are interchangeable with the Local Edition: a backup taken in `index.html` restores here, and a backup taken here restores in `index.html`. Backups from v4.7 and later restore directly; for a pre-v4.7 backup, restore it in the Local Edition first (it converts old image/MTF fields), then export a fresh backup and restore that here.
 
 ---
 
@@ -245,7 +243,7 @@ Set `ALLOWED_ORIGIN` to your exact domain (including `https://`). If using a cus
 
 ### Trades can't be edited after 48 hours
 
-This is intentional — the 48-hour trade lock is enforced server-side. Trades older than 48 hours return HTTP 403 on PUT/DELETE. This prevents accidental modification of historical records.
+This is intentional — the 48-hour trade lock is enforced server-side. Trades older than 48 hours return HTTP 403 on PUT/DELETE. This prevents accidental modification of historical records. The Local Edition enforces the same rule inside its local backend.
 
 ### Login rate limit
 
@@ -258,9 +256,14 @@ After 10 failed login attempts from the same IP, you'll get HTTP 429 for 5 minut
 If you don't want to deploy to Cloudflare:
 
 1. Download `index.html`
-2. Open it in any modern browser
-3. Start using it immediately
+2. Open it in any modern browser (double-click, or serve it from any static host such as GitHub Pages)
+3. Start using it immediately — **there is no login page**
 
-All data saves to `localStorage` under `tv_*` keys. No backend, no auth, no network required (except for the optional economic calendar fetch and TradingView chart widget).
+All data is saved to `localStorage` under the key `tv_local_db_v1` (plus `tv_local_images_v1` for uploaded images and `tv_logo_cache_v1` for cached coin logos). No backend, no auth, no server.
 
-You can migrate to the Cloud edition later by creating a backup from the local edition and restoring it in the cloud app.
+- **Coin logos** load from CoinGecko by default (keyless). Add a CoinMarketCap or LiveCoinWatch key in **Settings → Integrations** to use those providers first.
+- **Live prices** come from Binance / OKX / Bybit (crypto) and open-er-api (FX), so market data does need an internet connection; your journal data itself stays in the browser.
+- **Storage limit** is the browser's `localStorage` quota (roughly 5–10 MB per origin, depending on the browser). Use **Backup** regularly.
+- **Clearing site data** for that origin deletes the journal — export a backup first.
+
+You can migrate to the Cloud Edition later by creating a backup in the local edition and restoring it in the cloud app (same version-4 JSON format in both directions).
